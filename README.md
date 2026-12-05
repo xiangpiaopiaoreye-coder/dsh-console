@@ -128,6 +128,8 @@ cd dsh-console
 4. 回读内嵌资源 + 跑只读冒烟矩阵
 
 > 编译失败会直接停掉后续校验，不会拿旧产物冒充成功。
+>
+> 用 .NET Framework 自带 csc 编译时，产物**不保证逐字节可复现**（PE 头带时间戳，老 csc 不支持 `/deterministic`）。字节数稳定，sha256 每次不同 —— Release 附件请以对应 tag 的 sha256 为准。
 
 ## 目录结构
 
