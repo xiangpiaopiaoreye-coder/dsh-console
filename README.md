@@ -114,7 +114,7 @@ dsh-tools-core.exe version    # 自证：字节 / sha / 资源清单
 要求：Windows + .NET Framework 4.x（系统自带 csc 即可）。
 
 ```powershell
-git clone <this repo>
+git clone https://github.com/<你的账号>/dsh-console.git
 cd dsh-console
 .\build.ps1              # 编译 + 资源校验 + 10 项冒烟
 .\build.ps1 -Verify      # 额外比对内嵌资源 sha256 与 scripts/ 源文件
