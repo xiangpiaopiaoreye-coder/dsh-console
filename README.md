@@ -1,7 +1,7 @@
 # dsh-console · DSH 控制台
 
 单文件 Windows 控制台工具箱：**宿主体检 · 端口溯源 · 会话统计 · 配置校验 · 备份修复**。
-一个 exe，21 个脚本内嵌，零依赖，复制即用。
+一个 exe，22 个脚本内嵌，零依赖，复制即用。
 
 `
 dsh-tools-core.exe            # 双击 = 菜单
@@ -128,7 +128,7 @@ cd dsh-console
 
 1. 校验 `src/` 与 `scripts/` 全部源文件在位
 2. 找 csc（Framework64 → Framework → v3.5 → Roslyn）
-3. `csc /target:exe /resource:<file>,<name> ...` 把 21 个脚本打进 exe
+3. `csc /target:exe /resource:<file>,<name> ...` 把 22 个脚本打进 exe
 4. 回读内嵌资源 + 跑只读冒烟矩阵
 
 > 编译失败会直接停掉后续校验，不会拿旧产物冒充成功。
@@ -142,7 +142,7 @@ dsh-console/
 ├── src/
 │   ├── DshTools.cs        主程序：路径探测 / 修复 / 备份 / 菜单 / 分发
 │   └── DshSys.cs          sys 组 16 项 + 中文宽度对齐 / WMI / netstat 解析
-├── scripts/               21 个内嵌脚本（运行期释放到 _run\ 执行）
+├── scripts/               22 个内嵌脚本（运行期释放到 _run\ 执行）
 │   ├── dsh-recover.ps1    崩溃恢复
 │   ├── dsh-guard.ps1      护盾
 │   ├── check-r1.ps1       自检
@@ -161,7 +161,7 @@ dsh-console/
 ## 三个实现要点
 
 **1. 内嵌脚本，运行期释放。**
-exe 里带 21 个资源，执行时释放到 `_run\`（优先 `DSH_TOOLS_RUN` 环境变量 → exe 同级非公共目录 → `%LOCALAPPDATA%\dsh-tools\run`），退出后保留供排查。换机器只需拷 exe。
+exe 里带 22 个资源，执行时释放到 `_run\`（优先 `DSH_TOOLS_RUN` 环境变量 → exe 同级非公共目录 → `%LOCALAPPDATA%\dsh-tools\run`），退出后保留供排查。换机器只需拷 exe。
 
 **2. 会话日志是多帧 zstd。**
 宿主把长期会话写成 `session.v4.jsonl.zstd`，**每一帧一个独立 zstd 流拼接**。按单帧解只拿到开头几行。`SessionCheck.js` 按 magic `28 B5 2F FD` 切帧，逐帧 `zlib.zstdDecompressSync` 后再拼 JSONL —— 36 MB / 1.9 万帧的会话 1.7 秒解完。
