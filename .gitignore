@@ -1,0 +1,23 @@
+# 构建产物
+dist/
+_build/
+*.exe
+*.pdb
+
+# 运行期释放目录
+_run/
+*.sysreport.txt
+sysreport-*.txt
+
+# 编辑器 / 系统
+.vs/
+.vscode/
+*.user
+*.suo
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# 历史备份
+*.bak-*
+*.orig

@@ -1,0 +1,47 @@
+name: build
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 编译 + 资源校验
+        shell: pwsh
+        run: .\build.ps1 -Verify -NoSmoke
+
+      - name: 冒烟（只跑不依赖宿主状态的项）
+        shell: pwsh
+        run: |
+          $exe = '.\dist\dsh-tools-core.exe'
+          $cases = @(
+            @{ a = 'help';      allow = @(0) },
+            @{ a = 'version';   allow = @(0) },
+            @{ a = 'findpath';  allow = @(0) },
+            @{ a = 'sys info';  allow = @(0, 2) },
+            @{ a = 'sys path';  allow = @(0, 2) }
+          )
+          foreach ($c in $cases) {
+            & cmd /c "`"$exe`" $($c.a) > smoke.txt 2>&1"
+            $rc = $LASTEXITCODE
+            Write-Host ("{0,-12} exit={1}" -f $c.a, $rc)
+            if ($c.allow -notcontains $rc) { Get-Content smoke.txt -Tail 20; exit 1 }
+          }
+
+      - name: 自证信息
+        shell: pwsh
+        run: |
+          $f = Get-Item '.\dist\dsh-tools-core.exe'
+          $h = (Get-FileHash $f.FullName -Algorithm SHA256).Hash
+          Write-Host ("bytes={0} sha256={1}" -f $f.Length, $h)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dsh-tools-core
+          path: dist/dsh-tools-core.exe
