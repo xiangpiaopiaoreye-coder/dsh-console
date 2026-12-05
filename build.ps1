@@ -38,7 +38,7 @@ $res = @(
   'AI接入.ps1','ModelCtl.ps1','FrameworkSwap.ps1','AttackFaceIso.ps1','JailGuard.ps1',
   'BreakRunner.ps1','CirclePlan.ps1','HotReload.ps1','AdminPass.ps1','AdminHold.ps1',
   'ABCheck.ps1','RestartGuard.ps1','Diagnose.ps1','ClearPlugins.ps1',
-  'YamlCheck.js','SessionCheck.js'
+  'YamlCheck.js','SessionCheck.js','LlmCost.js'
 )
 
 function Find-Csc {
@@ -178,7 +178,9 @@ if (-not $NoSmoke -and $compiled -and (Test-Path -LiteralPath $Bin)) {
     @{ a = 'sys ports';  allow = @(0);       d = '端口→PID→命令行' },
     @{ a = 'sys path';   allow = @(0);       d = 'PATH 冲突 + 运行时版本' },
     @{ a = 'sys dsh';    allow = @(0, 2);    d = 'DSH 会话 / 插件现场' },
-    @{ a = 'sys sess 3'; allow = @(0, 2);    d = '会话体检（多帧 zstd）' }
+    @{ a = 'sys sess 3'; allow = @(0, 2);    d = '会话体检（多帧 zstd）' },
+  @{ a = 'sys llm 3';  allow = @(0, 2);    d = '模型花费（usage 累加）' },
+  @{ a = 'sys scriptsrc'; allow = @(0, 2); d = '脚本溯源（内嵌 vs 源 sha256）' }
   )
   $tmp = Join-Path $env:TEMP ('build_' + [guid]::NewGuid().ToString('N').Substring(0, 6) + '.txt')
   foreach ($c in $cases) {

@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Management;
 using System.Net;
+using System.Security.Cryptography;
 using System.Text;
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -230,6 +231,8 @@ partial class DshTools
             case "sec": case "安全": return SysSec();
             case "dsh": case "现场": return SysDsh();
             case "sess": case "session": case "会话": return SysSess(a.Length > 2 ? a[2] : "");
+        case "llm": case "cost": case "花费": case "钱": return SysLlm(a.Length > 2 ? a[2] : "");
+        case "scriptsrc": case "溯源": case "脚本溯源": return SysScriptSrc(a.Length > 2 ? a[2] : "");
             case "all": case "全部": return SysAll();
             case "help": case "-h": case "?": SysHelp(); return 0;
             default:
@@ -254,6 +257,8 @@ partial class DshTools
         Console.WriteLine("  sec              Defender/防火墙/UAC/执行策略/对外监听");
         Console.WriteLine("  dsh              DSH 现场：会话数量字节 / 插件与 bundle / 端口 / patch 体检");
         Console.WriteLine("  sess [n|all]     会话体检：多帧 zstd 切帧真解，看 U用户/A助手/T工具/压压缩/重试/时长");
+        Console.WriteLine("  llm [n|all]      模型花费：usage 累加，按模型/按天 + 缓存命中率 + 参考金额");
+        Console.WriteLine("  scriptsrc [目录] 脚本溯源：内嵌资源与源文件逐个 sha256 比对（默认 D:\\dshdesk1）");
         Console.WriteLine("  all              全部跑一遍，报告写到 _run\\sysreport-<时间>.txt");
         Console.WriteLine();
         Console.WriteLine("  退出码：0 正常 / 2 有红项或执行失败");
@@ -1314,6 +1319,182 @@ partial class DshTools
         return 0;
     }
 
+    // ═════════════════════════════════════════════════════════════════════
+    //  12.6 模型花费（assistant/message 的 usage 累加，按模型/按天）
+    // ═════════════════════════════════════════════════════════════════════
+    static int SysLlm(string arg)
+    {
+        Head("模型花费  ·  从会话日志的 usage 字段累加（价格表可覆盖）");
+        string home = DshRoot();
+        if (home == null) { Say("  [缺] 找不到 ~/.dsh —— 没装 DSH 或 DSH_HOME 没设"); return 2; }
+        string sess = Path.Combine(home, "sessions");
+        if (!Directory.Exists(sess)) { Say("  [缺] " + sess); return 2; }
+
+        int n = 12; bool all = false;
+        if (!string.IsNullOrEmpty(arg))
+        {
+            if (arg.Equals("all", StringComparison.OrdinalIgnoreCase) || arg == "全") all = true;
+            else if (!int.TryParse(arg, out n)) n = 12;
+        }
+        if (n <= 0) n = 12;
+
+        var infos = new List<FileInfo>();
+        try
+        {
+            foreach (var f in Directory.GetFiles(sess, "session.v4.jsonl.zstd", SearchOption.AllDirectories))
+            {
+                try { var fi = new FileInfo(f); if (fi.Length > 2048) infos.Add(fi); } catch { }
+            }
+        }
+        catch { }
+        if (infos.Count == 0) { Say("  没有找到会话日志"); return 0; }
+
+        List<FileInfo> picked;
+        string scope;
+        if (all)
+        {
+            picked = infos.OrderByDescending(x => x.Length).Take(40).ToList();
+            scope = "全量模式：共 " + infos.Count + " 个会话，按体积取前 " + picked.Count + " 个（最肥的）";
+        }
+        else
+        {
+            if (n > 40) n = 40;
+            picked = infos.OrderByDescending(x => x.LastWriteTime).Take(n).ToList();
+            scope = "最近 " + picked.Count + " 个（总 " + infos.Count + " 个会话 / " + FmtSize(infos.Sum(x => x.Length)) + "）";
+        }
+        KV("扫描范围", scope);
+
+        string nodeExe = WhereIs("node.exe");
+        if (nodeExe == null) { Say("  [缺] 找不到 node.exe —— 解 zstd 需要 node"); return 2; }
+        string js = Extract(R_LLM);
+        if (js == null || !File.Exists(js)) { Say("  [缺] 内嵌资源 " + R_LLM + " 释放失败"); return 2; }
+
+        // 有自定义价格表就用它（不内置假价格，内置表已标注来源）
+        string priceArg = "";
+        string pj = Path.Combine(ScriptDir(), "Pricing.json");
+        if (File.Exists(pj)) priceArg = " --price \"" + pj + "\"";
+        else KV("价格表", "内置参考表（dsh-toolkit 口径，非官方账单）；自备 " + pj + " 可覆盖");
+
+        var args = new StringBuilder();
+        foreach (var fi in picked) args.Append(" \"").Append(fi.FullName).Append('"');
+
+        string res = "";
+        try { res = CaptureOut(nodeExe, "\"" + js + "\"" + priceArg + args.ToString()); }
+        catch (Exception e) { Say("  [执行失败] " + e.Message); return 2; }
+        if (string.IsNullOrEmpty(res)) { Say("  [无输出] 会话文件都读不了？"); return 2; }
+
+        string json = "";
+        foreach (var ln in res.Split('\n'))
+        {
+            string t = ln.TrimEnd();
+            if (t.Length == 0) continue;
+            if (t.StartsWith("__JSON__")) { json = t; continue; }
+            Say(t);
+        }
+
+        if (json.Length > 0)
+        {
+            long tc = JsonNum(json, "\"calls\":");
+            long ti = JsonNum(json, "\"in\":");
+            long to = JsonNum(json, "\"out\":");
+            long tr = JsonNum(json, "\"cacheRead\":");
+            Say();
+            KV("判据", "缓存命中 < 50% 说明前缀不稳定（每轮都在重传全文），查 system prompt / 插件注入是否频繁变动");
+            KV("四数", "调用 " + tc + " / 输入 " + ti + " / 输出 " + to + " / 缓存读 " + tr);
+        }
+        return 0;
+    }
+
+    // 从 JSON 文本里取第一个 "key":数字（不引 JSON 库，够用）
+    static long JsonNum(string json, string key)
+    {
+        int i = json.IndexOf(key, StringComparison.Ordinal);
+        if (i < 0) return 0;
+        i += key.Length;
+        long v = 0; bool any = false;
+        while (i < json.Length && json[i] >= '0' && json[i] <= '9') { v = v * 10 + (json[i] - '0'); i++; any = true; }
+        return any ? v : 0;
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    //  12.7 脚本溯源（内嵌资源 vs 源文件，sha256 逐个比）
+    // ═════════════════════════════════════════════════════════════════════
+    static string Sha256Of(string file)
+    {
+        try
+        {
+            using (var fs = File.OpenRead(file))
+            using (var sha = SHA256.Create())
+            {
+                byte[] h = sha.ComputeHash(fs);
+                var sb = new StringBuilder(h.Length * 2);
+                for (int i = 0; i < h.Length; i++) sb.Append(h[i].ToString("X2"));
+                return sb.ToString();
+            }
+        }
+        catch { return null; }
+    }
+
+    static int SysScriptSrc(string srcArg)
+    {
+        Head("脚本溯源  ·  内嵌资源 vs 源文件（你跑的是哪一版）");
+        string src = string.IsNullOrEmpty(srcArg) ? Environment.CurrentDirectory : srcArg;
+        bool hasSrc = Directory.Exists(src);
+        KV("源目录", hasSrc ? src : src + "（不存在，只列内嵌 sha256）");
+
+        string[] names = new string[]
+        {
+            "dsh-recover.ps1", "dsh-guard.ps1", "check-r1.ps1", "R1守护.ps1", "备份恢复.ps1",
+            "AI接入.ps1", "ModelCtl.ps1", "FrameworkSwap.ps1", "AttackFaceIso.ps1", "JailGuard.ps1",
+            "BreakRunner.ps1", "CirclePlan.ps1", "HotReload.ps1", "AdminPass.ps1", "AdminHold.ps1",
+            "ABCheck.ps1", "RestartGuard.ps1", "Diagnose.ps1", "ClearPlugins.ps1",
+            "YamlCheck.js", "SessionCheck.js", "LlmCost.js"
+        };
+
+        SayHead("资源名 / 内嵌字节 / 内嵌sha256前16 / 源文件 / 一致性");
+        int same = 0, diff = 0, noSrc = 0, bad = 0;
+        var rows = new List<string[]>();
+        foreach (var nm in names)
+        {
+            string ex = Extract(nm);
+            string eh = (ex != null && File.Exists(ex)) ? Sha256Of(ex) : null;
+            long eb = 0;
+            try { if (ex != null && File.Exists(ex)) eb = new FileInfo(ex).Length; } catch { }
+
+            // 源文件可能在根目录（19 个 ps1），也可能在 tools\ 下（3 个 js）
+            string srcFile = Path.Combine(src, nm);
+            if (!File.Exists(srcFile)) srcFile = Path.Combine(Path.Combine(src, "tools"), nm);
+            bool srcOk = hasSrc && File.Exists(srcFile);
+            string mark, sh = "—";
+            if (eh == null) { mark = "[红] 释放失败"; bad++; }
+            else if (!srcOk) { mark = "—（无源）"; noSrc++; }
+            else
+            {
+                string sh2 = Sha256Of(srcFile);
+                sh = sh2 == null ? "—" : sh2.Substring(0, 16);
+                if (sh2 == eh) { mark = "[OK] 一致"; same++; }
+                else { mark = "[红] 不一致"; diff++; }
+            }
+            rows.Add(new string[] {
+                nm,
+                eb.ToString(),
+                eh == null ? "—" : eh.Substring(0, 16),
+                srcOk ? new FileInfo(srcFile).Length.ToString() : "—",
+                sh,
+                mark
+            });
+        }
+        Table(new string[] { "资源", "内嵌B", "内嵌sha16", "源B", "源sha16", "判定" },
+              new int[] { 22, 9, 18, 9, 18, 14 }, rows);
+
+        Say();
+        KV("合计", names.Length + " 个资源：一致 " + same + " / 不一致 " + diff + " / 无源 " + noSrc + " / 释放失败 " + bad);
+        if (diff > 0) KV("处置", "有 [红] 不一致 → 说明 exe 里跑的不是当前源，重新 build 再 Deploy");
+        else if (bad > 0) KV("处置", "释放失败 → 检查 DSH_TOOLS_RUN 目录权限 / 杀软拦截");
+        else KV("结论", "内嵌资源与源文件逐字节一致，跑的就是源里的那一版");
+        return (diff > 0 || bad > 0) ? 2 : 0;
+    }
+
     // ═════════════════════════════════════════════════════════════════
     //  13. 全跑 + 报告落盘
     // ═════════════════════════════════════════════════════════════════
@@ -1336,6 +1517,7 @@ partial class DshTools
         try { SysSec(); } catch (Exception e) { Say("[sys sec 失败] " + e.Message); rc = 2; }
         try { SysDsh(); } catch (Exception e) { Say("[sys dsh 失败] " + e.Message); rc = 2; }
         try { SysSess("6"); } catch (Exception e) { Say("[sys sess 失败] " + e.Message); rc = 2; }
+        try { SysLlm("6"); } catch (Exception e) { Say("[sys llm 失败] " + e.Message); rc = 2; }
 
         string dir = ScriptDir();
         string outFile = Path.Combine(dir, "sysreport-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") + ".txt");

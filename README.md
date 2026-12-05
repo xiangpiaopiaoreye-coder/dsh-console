@@ -3,12 +3,13 @@
 单文件 Windows 控制台工具箱：**宿主体检 · 端口溯源 · 会话统计 · 配置校验 · 备份修复**。
 一个 exe，21 个脚本内嵌，零依赖，复制即用。
 
-```
+`
 dsh-tools-core.exe            # 双击 = 菜单
 dsh-tools-core.exe sys all    # 全系统只读体检，出报告
 dsh-tools-core.exe sys sess   # DSH 会话体检（多帧 zstd 真解）
+dsh-tools-core.exe sys llm     # 模型花费：token 与参考金额按模型/按天
 dsh-tools-core.exe version    # 自证：字节 / sha / 资源清单
-```
+`
 
 ---
 
@@ -19,6 +20,7 @@ dsh-tools-core.exe version    # 自证：字节 / sha / 资源清单
 - 端口被谁占了？→ `sys ports` 端口 → PID → 进程名 → 完整命令行
 - 8199 起不来？→ `sys ports` 末尾直接比对 Windows 保留区间（Hyper-V / WSL 会静默占段）
 - 模型越跑越慢、上下文越来越贵？→ `sys sess` 解开会话日志，看压缩次数、重试次数、工具调用比
+- 这周花了多少钱、缓存命中多少？→ `sys llm` 从 usage 字段累加 token，按模型/按天出表
 - 改了配置文件下次启动就崩？→ `sys dsh` 真解析 `cordis.patch.yml`，解析不过当场红
 - 开机变慢、莫名多出计划任务？→ `sys startup` 启动项 + 非微软计划任务 + 结果码
 - 蓝屏过但没人看？→ `sys evt` 按 Provider/EventID 归类（1001 蓝屏 / 1000 崩溃 / 41 断电）
@@ -35,7 +37,7 @@ dsh-tools-core.exe version    # 自证：字节 / sha / 资源清单
 
 ## 快速开始
 
-```powershell
+`powershell
 # 1. 拿 exe（或自己编，见「构建」）
 # 2. 先看它能干什么
 .\dsh-tools-core.exe help
@@ -48,7 +50,7 @@ dsh-tools-core.exe version    # 自证：字节 / sha / 资源清单
 
 # 5. 只查一件事
 .\dsh-tools-core.exe sys ports
-```
+`
 
 `sys all` 的报告落在 exe 同级的 `_run\sysreport-yyyyMMdd-HHmmss.txt`（UTF-8 BOM，记事本直接打开）。
 
@@ -56,7 +58,7 @@ dsh-tools-core.exe version    # 自证：字节 / sha / 资源清单
 
 ## 命令矩阵
 
-### 系统诊断 `sys`（14 项，全只读）
+### 系统诊断 `sys`（16 项，全只读）
 
 | 子命令 | 内容 |
 |---|---|
@@ -73,6 +75,8 @@ dsh-tools-core.exe version    # 自证：字节 / sha / 资源清单
 | `sys sec` | Defender / 防火墙 / UAC / 执行策略 / 对外暴露面 |
 | `sys dsh` | 宿主现场：会话字节数、插件与 bundle、端口归属、patch 真解析、配置体检 |
 | `sys sess [n\|all]` | 会话体检：多帧 zstd 切帧真解，输出压缩/重试/时长/反模式判据 |
+| `sys llm [n\|all]` | 模型花费：usage 累加，按模型/按天 + 缓存命中率 + 参考金额（价格表可覆盖） |
+| `sys scriptsrc [目录]` | 脚本溯源：内嵌资源与源文件逐个 sha256 比对，红项=跑的不是当前源 |
 | `sys all` | 全跑一遍 → 报告文件 |
 
 ### 宿主维护
@@ -113,12 +117,12 @@ dsh-tools-core.exe version    # 自证：字节 / sha / 资源清单
 
 要求：Windows + .NET Framework 4.x（系统自带 csc 即可）。
 
-```powershell
+`powershell
 git clone https://github.com/<你的账号>/dsh-console.git
 cd dsh-console
 .\build.ps1              # 编译 + 资源校验 + 10 项冒烟
 .\build.ps1 -Verify      # 额外比对内嵌资源 sha256 与 scripts/ 源文件
-```
+`
 
 产物 `dist\dsh-tools-core.exe`。构建脚本做四件事：
 
@@ -133,17 +137,18 @@ cd dsh-console
 
 ## 目录结构
 
-```
+`
 dsh-console/
 ├── src/
 │   ├── DshTools.cs        主程序：路径探测 / 修复 / 备份 / 菜单 / 分发
-│   └── DshSys.cs          sys 组 14 项 + 中文宽度对齐 / WMI / netstat 解析
+│   └── DshSys.cs          sys 组 16 项 + 中文宽度对齐 / WMI / netstat 解析
 ├── scripts/               21 个内嵌脚本（运行期释放到 _run\ 执行）
 │   ├── dsh-recover.ps1    崩溃恢复
 │   ├── dsh-guard.ps1      护盾
 │   ├── check-r1.ps1       自检
 │   ├── YamlCheck.js       cordis.patch.yml 真解析（js-yaml + !!js 标签）
 │   ├── SessionCheck.js    会话日志多帧 zstd 解析
+│   ├── LlmCost.js         usage 累加 → token / 花费 / 缓存命中
 │   └── ...
 ├── assets/dsh-tools.ico
 ├── docs/
@@ -151,7 +156,7 @@ dsh-console/
 │   └── 架构.md
 ├── build.ps1
 └── dist/                  构建产物（不入库）
-```
+`
 
 ## 三个实现要点
 

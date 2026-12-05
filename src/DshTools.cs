@@ -11,10 +11,10 @@ using System.Text;
 [assembly: AssemblyTitle("dsh-tools-core")]
 [assembly: AssemblyProduct("dsh-tools-core · DSH 控制台")]
 [assembly: AssemblyCompany("dsh-console contributors")]
-[assembly: AssemblyDescription("DSH host console: repair, backup, system inspection (14 read-only groups)")]
-[assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2026.12.5.0")]
-[assembly: AssemblyInformationalVersion("2.0.0 / 2026-12-05")]
+[assembly: AssemblyDescription("DSH host console: repair, backup, system inspection (16 read-only groups)")]
+[assembly: AssemblyVersion("2.1.0.0")]
+[assembly: AssemblyFileVersion("2026.12.5.2")]
+[assembly: AssemblyInformationalVersion("2.1.0 / 2026-12-05")]
 
 // dsh-tools.exe · DSH 控制台（脚本以嵌入资源随 exe 一起走，单文件可分发）
 // 编译见 build-exe.cmd / 整理执行脚本.ps1：
@@ -179,6 +179,8 @@ partial class DshTools
     const string R_YAML    = "YamlCheck.js";
     // 2026-12-05 dn 加：会话体检（多帧 zstd 切帧，生态里没有现成工具做这件事）
     const string R_SESS    = "SessionCheck.js";
+    // 2026-12-05: model spend stats (usage accumulation per model/day)
+    const string R_LLM     = "LlmCost.js";
 
     [DllImport("kernel32.dll")] static extern bool SetConsoleOutputCP(uint cp);
     [DllImport("kernel32.dll")] static extern bool SetConsoleCP(uint cp);
@@ -245,9 +247,11 @@ partial class DshTools
             var ms = new MemoryStream();
             s.CopyTo(ms);
             byte[] b = ms.ToArray();
-            // PowerShell 5.1 对无 BOM 的 UTF-8 按 ANSI 解释，中文会散架 → 统一补 BOM
+            // PowerShell 5.1 对无 BOM 的 UTF-8 按 ANSI 解释，中文会散架 → 只给 .ps1 补 BOM
+            // .js is read by node (UTF-8 without BOM is fine); adding 3 bytes would break sha256 vs source
+            bool needBom = name.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase);
             bool bom = b.Length >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF;
-            if (!bom)
+            if (needBom && !bom)
             {
                 var full = new byte[b.Length + 3];
                 full[0] = 0xEF; full[1] = 0xBB; full[2] = 0xBF;

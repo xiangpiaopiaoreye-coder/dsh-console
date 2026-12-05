@@ -2,6 +2,15 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号用 `MAJOR.MINOR`。
 
+## [2.1.0] - 2026-12-05
+
+### Added
+- `sys llm [n|all]`：模型花费统计。从 `assistant/message` 的 `data.usage`（input / output / cacheRead）累加，按模型、按天出表，算缓存命中率，并可给参考金额。价格表内置一份参考价（标注来源、非官方账单），把 `Pricing.json` 放进释放目录即可覆盖
+- `sys scriptsrc [目录]`：脚本溯源。对 22 个内嵌资源逐个释放、算 sha256，再与源目录（默认当前目录，兼容 `tools/` 子目录）的同名文件比对，红项 = exe 里跑的不是当前源
+- `sys all` 顺序里加入 `sys llm`
+
+### Fixed
+- 内嵌 JS 资源被额外补了 3 字节 UTF-8 BOM，导致与源文件 sha256 不一致。改为只对 `.ps1` 补 BOM（PowerShell 5.1 需要），`.js` 交给 node 原样读取
 ## [2.0.0] - 2026-12-05
 
 首个公开版本。相对内部早期构建（1.x）的变化：
