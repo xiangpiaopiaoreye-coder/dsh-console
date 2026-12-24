@@ -33,7 +33,7 @@ partial class DshTools
         for (int i = 0; i < s.Length; i++)
         {
             char c = s[i];
-            if (char.IsHighSurrogate(c) && i + 1 < s.Length) { w += 2; i++; continue; }
+            if (char.IsHighSurrogate(c) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1])) { w += 2; i++; continue; }
             w += IsWideCh(c) ? 2 : 1;
         }
         return w;
@@ -58,10 +58,12 @@ partial class DshTools
             int acc = 0;
             for (int i = 0; i < s.Length; i++)
             {
-                int cw = DW(s.Substring(i, 1));
+                int unitLength = char.IsHighSurrogate(s[i]) && i + 1 < s.Length && char.IsLowSurrogate(s[i + 1]) ? 2 : 1;
+                int cw = unitLength == 2 ? 2 : (IsWideCh(s[i]) ? 2 : 1);
                 if (acc + cw > w - 1) break;
-                b.Append(s[i]);
+                b.Append(s.Substring(i, unitLength));
                 acc += cw;
+                i += unitLength - 1;
             }
             s = b.ToString() + "…";
             d = DW(s);
