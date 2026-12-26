@@ -300,22 +300,41 @@ partial class DshTools
             using (var p = Process.Start(psi))
             {
                 if (p == null) return "";
-                var output = p.StandardOutput.ReadToEndAsync();
-                var error = p.StandardError.ReadToEndAsync();
+                var output = new StringBuilder();
+                Exception readerError = null;
+                var outputReader = new System.Threading.Thread(() =>
+                {
+                    try
+                    {
+                        string text = p.StandardOutput.ReadToEnd();
+                        lock (output) output.Append(text);
+                    }
+                    catch (Exception e) { lock (output) readerError = e; }
+                });
+                var errorReader = new System.Threading.Thread(() =>
+                {
+                    try { p.StandardError.ReadToEnd(); }
+                    catch (Exception e) { lock (output) readerError = e; }
+                });
+                outputReader.IsBackground = true;
+                errorReader.IsBackground = true;
+                outputReader.Start();
+                errorReader.Start();
                 bool exited = p.WaitForExit(15000);
                 if (!exited)
                 {
                     try { p.Kill(); } catch { }
                     p.WaitForExit(5000);
                 }
-                bool captured = System.Threading.Tasks.Task.WaitAll(
-                    new System.Threading.Tasks.Task[] { output, error }, 5000);
-                if (!exited || !captured)
+                bool outputCaptured = outputReader.Join(5000);
+                bool errorCaptured = errorReader.Join(5000);
+                bool captured = outputCaptured && errorCaptured;
+                if (!exited || !captured || readerError != null)
                 {
-                    Console.Error.WriteLine("[错误] 命令超时或输出未结束: " + file);
-                    return captured ? (output.Result ?? "").Trim() : "";
+                    Console.Error.WriteLine("[错误] 命令超时或输出捕获失败: " + file
+                        + (readerError == null ? "" : ": " + readerError.Message));
                 }
-                return (output.Result ?? "").Trim();
+                lock (output) return output.ToString().Trim();
             }
         }
         catch (Exception e)
