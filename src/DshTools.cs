@@ -297,13 +297,32 @@ partial class DshTools
                 CreateNoWindow = true,
                 StandardOutputEncoding = Encoding.UTF8
             };
-            var p = Process.Start(psi);
-            if (p == null) return "";
-            string o = p.StandardOutput.ReadToEnd();
-            p.WaitForExit(15000);
-            return (o ?? "").Trim();
+            using (var p = Process.Start(psi))
+            {
+                if (p == null) return "";
+                var output = p.StandardOutput.ReadToEndAsync();
+                var error = p.StandardError.ReadToEndAsync();
+                bool exited = p.WaitForExit(15000);
+                if (!exited)
+                {
+                    try { p.Kill(); } catch { }
+                    p.WaitForExit(5000);
+                }
+                bool captured = System.Threading.Tasks.Task.WaitAll(
+                    new System.Threading.Tasks.Task[] { output, error }, 5000);
+                if (!exited || !captured)
+                {
+                    Console.Error.WriteLine("[错误] 命令超时或输出未结束: " + file);
+                    return captured ? (output.Result ?? "").Trim() : "";
+                }
+                return (output.Result ?? "").Trim();
+            }
         }
-        catch { return ""; }
+        catch (Exception e)
+        {
+            Console.Error.WriteLine("[错误] 捕获命令输出失败: " + file + ": " + e.Message);
+            return "";
+        }
     }
 
     // 2026-12-05 修（真根因）：本机 PSModulePath 被 pwsh 7 的模块目录污染时，Windows PowerShell 5.1
